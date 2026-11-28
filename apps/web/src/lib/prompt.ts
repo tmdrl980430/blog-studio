@@ -72,3 +72,26 @@ export function buildRevision(fileText: string, instruction: string, author: str
     user: `[고칠 점]\n${instruction.trim()}\n\n[지금 글]\n${fileText}`,
   };
 }
+
+/** 검색에 잘 걸리는 제목 후보 5개 (가벼운 모델용, 한 줄에 하나). 데스크톱 PromptBuilder.BuildTitleIdeas와 같은 내용. */
+export function buildTitleIdeas(title: string, tags: string[], summary: string, body: string): PromptPair {
+  return {
+    system: `당신은 네이버·티스토리 블로그 제목 에디터입니다. 검색에 잘 걸리고 클릭하고 싶은 제목 후보 5개를 만듭니다.
+- 사람들이 실제로 검색할 핵심 키워드를 제목 앞쪽에 둡니다.
+- 각 40자 이내, 과장·낚시 금지, 글에 없는 내용 금지.
+- 출력은 제목 5줄만 (번호·따옴표·설명 없이).`,
+    user: `[지금 제목] ${title}\n[태그] ${tags.join(", ")}\n[요약] ${summary}\n[본문 앞부분]\n${body.length > 1500 ? body.slice(0, 1500) : body}`,
+  };
+}
+
+/** 제목 후보 응답 정리: 번호·글머리·따옴표·빈 줄 제거, 40자 넘는 것 제외, 중복 제거, 최대 5개 (PromptBuilder.ParseTitleIdeas와 같음). */
+export function parseTitleIdeas(response: string): string[] {
+  const out: string[] = [];
+  for (const raw of response.split("\n")) {
+    const line = raw.trim().replace(/^(\d+[.)]\s*|[-*•]\s*)/, "").trim().replace(/^["“”']+|["“”']+$/g, "").trim();
+    if (line.length === 0 || line.length > 40 || out.includes(line)) continue;
+    out.push(line);
+    if (out.length === 5) break;
+  }
+  return out;
+}

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadThemes, loadBasePrompt, colorFor, makesThumbnail } from "../lib/themes";
 import { parsePost, toFileText } from "../lib/posts";
 import { parseCategory, matchCategory, resolveCategory, categoryForTrack, formatCategory } from "../lib/categories";
-import { buildPrompt, buildRevision, AUTO_TOPIC } from "../lib/prompt";
+import { buildPrompt, buildRevision, buildTitleIdeas, parseTitleIdeas, AUTO_TOPIC } from "../lib/prompt";
 import { plan, planTrack, dayKey } from "../lib/planner";
 import { toBlogHtml, extractFigures } from "../lib/render";
 import { addPost, load, save, updatePost, exportJson } from "../lib/storage";
@@ -106,6 +106,22 @@ describe("buildPrompt", () => {
   it("고치기 프롬프트는 지금 글 전체를 담는다", () => {
     const r = buildRevision("---\ntitle: x\n---\n본문", " 짧게 ", "");
     expect(r.user).toBe("[고칠 점]\n짧게\n\n[지금 글]\n---\ntitle: x\n---\n본문");
+  });
+});
+
+describe("제목 추천 (PromptBuilder.BuildTitleIdeas·ParseTitleIdeas와 같은 규칙)", () => {
+  it("본문은 앞 1500자만 보낸다", () => {
+    const p = buildTitleIdeas("BFS 정리", ["BFS", "그래프"], "요약", "가".repeat(2000));
+    expect(p.system).toContain("40자 이내");
+    expect(p.user).toContain("[지금 제목] BFS 정리\n[태그] BFS, 그래프\n[요약] 요약");
+    expect(p.user.endsWith("가".repeat(1500))).toBe(true);
+    expect(p.user).not.toContain("가".repeat(1501));
+  });
+
+  it("번호·따옴표 제거, 40자 초과·중복 제외, 최대 5개", () => {
+    const ideas = parseTitleIdeas("1. \"파이썬 코테 문법 정리\"\n2) BFS 최단 거리\n\n- " + "가".repeat(41) + "\n• BFS 최단 거리\n다섯\n여섯\n일곱");
+    expect(ideas).toEqual(["파이썬 코테 문법 정리", "BFS 최단 거리", "다섯", "여섯", "일곱"]);
+    expect(parseTitleIdeas("")).toEqual([]);
   });
 });
 

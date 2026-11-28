@@ -165,6 +165,35 @@ describe("App", () => {
       expect(host.querySelector("article h1")!.textContent).toBe("BFS 최단 거리 정리");
       expect(host.querySelector(".review")).toBeNull();
     });
+
+    it("제목 추천 후보를 누르면 제목만 바뀌어 저장된다", async () => {
+      const post = {
+        id: "p1", createdAt: "2026-11-17T00:00:00Z", publishedTo: [], title: "BFS 정리", tags: ["BFS"], summary: "요약",
+        body: "## 본문\n\n내용", topic: "BFS", track: "algorithm", date: "2026-11-17", thumbnail: [],
+      };
+      localStorage.setItem("blog-studio:v1", JSON.stringify({ settings: { apiKey: "k", model: "opus" }, progress: {}, posts: [post] }));
+      const fetchMock = reply("1. BFS 최단 거리 구하는 법\n2) \"파이썬 BFS 코테 정리\"\n- BFS 최단 거리 구하는 법");
+      vi.stubGlobal("fetch", fetchMock);
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      await act(async () => createRoot(host).render(<App />));
+      await act(async () => (host.querySelector(".history button") as HTMLButtonElement).click());
+
+      await click(host, "제목 추천");
+      const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+      expect(body.model).toBe("claude-haiku-5-5");                  // 가벼운 모델
+      expect(body.messages[0].content).toContain("[지금 제목] BFS 정리");
+      const box = host.querySelector('[aria-label="제목 후보"]')!;
+      expect([...box.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["BFS 최단 거리 구하는 법", "파이썬 BFS 코테 정리"]);
+
+      await click(host, "파이썬 BFS 코테 정리");
+      expect(host.querySelector("article h1")!.textContent).toBe("파이썬 BFS 코테 정리");
+      expect(host.querySelector('[aria-label="제목 후보"]')).toBeNull();
+      const saved = JSON.parse(localStorage.getItem("blog-studio:v1")!).posts[0];
+      expect(saved.title).toBe("파이썬 BFS 코테 정리");
+      expect(saved.body).toBe(post.body);
+      expect(saved.tags).toEqual(["BFS"]);
+    });
   });
 });
 
