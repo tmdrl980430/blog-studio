@@ -7,7 +7,7 @@ import {
   parseAnalystPriorities, parseEditorReview, parseTopicIdeas, revisionFromReview, trackRecords,
   type EditorReview, type TopicIdea, type TrackPriority,
 } from "./lib/staff";
-import { buildPrompt, buildRevision } from "./lib/prompt";
+import { buildPrompt, buildRevision, buildTitleIdeas, parseTitleIdeas } from "./lib/prompt";
 import { plan, planTrack, isoDate, DAY_LABELS, dayKey, type PlannedTopic } from "./lib/planner";
 import { toBlogHtml, extractFigures, copyRich } from "./lib/render";
 import { addPost, load, save, updatePost, type AppData, type SavedPost } from "./lib/storage";
@@ -60,6 +60,7 @@ export default function App() {
   const [ideas, setIdeas] = useState<TopicIdea[]>([]);
   const [picked, setPicked] = useState<TopicIdea | null>(null); // 기획자 추천 주제 (이번 한 편만)
   const [review, setReview] = useState<EditorReview | null>(null);
+  const [titleIdeas, setTitleIdeas] = useState<string[]>([]);
   const [analystPicks, setAnalystPicks] = useState<TrackPriority[]>([]);
   // 분석가가 고른 기술 트랙 (요일 일정은 그대로, 그날 이번 한 편만)
   const [trackPick, setTrackPick] = useState<{ key: string; date: string } | null>(null);
@@ -90,7 +91,10 @@ export default function App() {
     setIdeas([]);
     setPicked(null);
   }, [today]);
-  useEffect(() => setReview(null), [current?.id]);
+  useEffect(() => {
+    setReview(null);
+    setTitleIdeas([]);
+  }, [current?.id]);
 
   // 글이 바뀌면 썸네일·그림 이미지와 미리보기 다시 만들기
   const view = useMemo(() => {
@@ -259,6 +263,27 @@ export default function App() {
       setStatus(result.notes.length ? `편집자 의견 ${result.notes.length}개 — "의견대로 고치기"로 반영할 수 있어요` : "편집자: 발행해도 좋아요");
     });
 
+  // 제목 추천 (데스크톱 SuggestTitles와 같음: 가벼운 모델, 후보를 누르면 제목만 바꿔 저장)
+  const onSuggestTitles = () =>
+    run(async (signal) => {
+      if (!current) return;
+      setTitleIdeas([]);
+      setStatus("검색이 잘 되는 제목을 찾는 중…");
+      const r = await generate(data.settings.apiKey, "haiku", buildTitleIdeas(current.title, current.tags, current.summary, current.body), { signal, maxTokens: 500 });
+      const found = parseTitleIdeas(r.text);
+      setTitleIdeas(found);
+      setStatus(found.length ? "제목 후보를 눌러 바꿀 수 있어요" : "제목 후보를 받지 못했어요");
+    });
+
+  const applyTitle = (title: string) => {
+    if (!current || !title.trim()) return;
+    const next = updatePost(data, current.id, { title: title.trim() });
+    setData(next);
+    setCurrent(next.posts.find((p) => p.id === current.id)!);
+    setTitleIdeas([]);
+    setStatus("제목을 바꿨어요");
+  };
+
   const applyReview = () => {
     if (review?.notes.length) reviseWith(revisionFromReview(review));
   };
@@ -403,7 +428,20 @@ export default function App() {
                 <input value={revision} placeholder="고칠 점 (예: 도입부를 두 문장으로)" onChange={(e) => setRevision(e.target.value)} disabled={busy} />
                 <button onClick={onRevise} disabled={busy || !revision.trim()}>Claude로 고치기</button>
                 <button className="secondary" onClick={onReview} disabled={busy}>편집자 검수</button>
+                <button className="secondary" onClick={onSuggestTitles} disabled={busy}>제목 추천</button>
               </div>
+              {titleIdeas.length > 0 && (
+                <div className="review" role="region" aria-label="제목 후보">
+                  <strong>제목 후보 — 누르면 바뀌어요</strong>
+                  <ul>
+                    {titleIdeas.map((t) => (
+                      <li key={t}>
+                        <button className="link" onClick={() => applyTitle(t)} disabled={busy}>{t}</button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {review && (
                 <div className="review" role="region" aria-label="편집자 검수">
                   <strong>판정: {review.verdict}</strong>
