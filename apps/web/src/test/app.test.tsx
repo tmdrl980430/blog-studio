@@ -194,6 +194,42 @@ describe("App", () => {
       expect(saved.body).toBe(post.body);
       expect(saved.tags).toEqual(["BFS"]);
     });
+
+    it("인스타 카드: 가벼운 모델로 문구 → 표지+카드+안내 장수, 캡션 복사", async () => {
+      const post = {
+        id: "p1", createdAt: "2026-11-17T00:00:00Z", publishedTo: [], title: "BFS 정리", tags: ["BFS"], summary: "요약",
+        body: "## 본문\n\n내용", topic: "BFS", track: "algorithm", date: "2026-11-17", thumbnail: [],
+      };
+      localStorage.setItem("blog-studio:v1", JSON.stringify({ settings: { apiKey: "k", model: "opus", blogName: "승기 블로그" }, progress: {}, posts: [post] }));
+      const fake = new Proxy({ measureText: (t: string) => ({ width: t.length * 40 }) } as Record<string, unknown>, {
+        get: (o, k) => (k in o ? o[k as string] : () => {}),
+        set: () => true,
+      });
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fake as unknown as CanvasRenderingContext2D);
+      vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AA==");
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      const fetchMock = reply(JSON.stringify({
+        cover: "BFS\n한 번에", subtitle: "최단 거리", caption: "BFS를 정리했어요.",
+        slides: [{ heading: "큐", lines: ["가까운 곳부터"] }, { heading: "방문", lines: ["한 번만"] }], hashtags: ["BFS", "코딩 테스트"],
+      }));
+      vi.stubGlobal("fetch", fetchMock);
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      await act(async () => createRoot(host).render(<App />));
+      await act(async () => (host.querySelector(".history button") as HTMLButtonElement).click());
+
+      await click(host, "인스타 카드");
+      const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+      expect(body.model).toBe("claude-haiku-5-5");
+      expect(body.messages[0].content).toContain("[블로그 글]");
+      const box = host.querySelector('[aria-label="인스타 카드"]')!;
+      expect(box.querySelectorAll("img").length).toBe(4);            // 표지 + 2장 + 안내
+      expect(box.querySelector("a")!.getAttribute("download")).toBe("insta-01.png");
+      await click(host, "캡션 복사");
+      expect(writeText).toHaveBeenCalledWith("BFS를 정리했어요.\n\n#BFS #코딩테스트");
+      vi.restoreAllMocks();
+    });
   });
 });
 

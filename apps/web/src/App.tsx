@@ -14,6 +14,7 @@ import { addPost, load, save, updatePost, type AppData, type SavedPost } from ".
 import { generate, ClaudeError } from "./lib/claude";
 import { checkPost } from "./lib/review";
 import { renderThumbnail, splitTitle, svgToPng, copyImage } from "./lib/images";
+import { buildInstaPrompt, captionWithTags, parseInstaCards, renderInstaCards } from "./lib/insta";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { GuideDialog } from "./components/GuideDialog";
 
@@ -61,6 +62,7 @@ export default function App() {
   const [picked, setPicked] = useState<TopicIdea | null>(null); // 기획자 추천 주제 (이번 한 편만)
   const [review, setReview] = useState<EditorReview | null>(null);
   const [titleIdeas, setTitleIdeas] = useState<string[]>([]);
+  const [insta, setInsta] = useState<{ pages: string[]; caption: string } | null>(null);
   const [analystPicks, setAnalystPicks] = useState<TrackPriority[]>([]);
   // 분석가가 고른 기술 트랙 (요일 일정은 그대로, 그날 이번 한 편만)
   const [trackPick, setTrackPick] = useState<{ key: string; date: string } | null>(null);
@@ -94,6 +96,7 @@ export default function App() {
   useEffect(() => {
     setReview(null);
     setTitleIdeas([]);
+    setInsta(null);
   }, [current?.id]);
 
   // 글이 바뀌면 썸네일·그림 이미지와 미리보기 다시 만들기
@@ -275,6 +278,22 @@ export default function App() {
       setStatus(found.length ? "제목 후보를 눌러 바꿀 수 있어요" : "제목 후보를 받지 못했어요");
     });
 
+  // 인스타 카드 (데스크톱 MakeInstaCards와 같음: 가벼운 모델로 문구 → 1080×1350 카드 + 캡션)
+  const onInstaCards = () =>
+    run(async (signal) => {
+      if (!current || !view) return;
+      setInsta(null);
+      setStatus("인스타 카드 문구를 만드는 중… (1분 안팎)");
+      const r = await generate(data.settings.apiKey, "haiku", buildInstaPrompt(toFileText(current), data.settings.author), { signal, maxTokens: 2000 });
+      const text = parseInstaCards(r.text);
+      const pages = renderInstaCards(text, colorFor(view.pack, current.track), data.settings.blogName || data.settings.author);
+      setInsta({ pages, caption: captionWithTags(text) });
+      setStatus(`인스타 카드 ${pages.length}장을 만들었어요 — 저장해서 올리고 캡션을 복사하세요`);
+    });
+
+  const copyCaption = () =>
+    insta && navigator.clipboard.writeText(insta.caption).then(() => setStatus("캡션을 복사했어요"), () => setStatus("클립보드에 쓰지 못했어요 — 브라우저 권한을 확인해 주세요"));
+
   const applyTitle = (title: string) => {
     if (!current || !title.trim()) return;
     const next = updatePost(data, current.id, { title: title.trim() });
@@ -429,6 +448,7 @@ export default function App() {
                 <button onClick={onRevise} disabled={busy || !revision.trim()}>Claude로 고치기</button>
                 <button className="secondary" onClick={onReview} disabled={busy}>편집자 검수</button>
                 <button className="secondary" onClick={onSuggestTitles} disabled={busy}>제목 추천</button>
+                <button className="secondary" onClick={onInstaCards} disabled={busy}>인스타 카드</button>
               </div>
               {titleIdeas.length > 0 && (
                 <div className="review" role="region" aria-label="제목 후보">
@@ -440,6 +460,24 @@ export default function App() {
                       </li>
                     ))}
                   </ul>
+                </div>
+              )}
+              {insta && (
+                <div className="review" role="region" aria-label="인스타 카드">
+                  <strong>인스타 카드 {insta.pages.length}장</strong>
+                  <div className="images">
+                    {insta.pages.map((url, i) => (
+                      <figure key={i}>
+                        <img src={url} alt={`인스타 카드 ${i + 1}`} />
+                        <figcaption>
+                          {i + 1}장
+                          <a className="button secondary" href={url} download={`insta-${String(i + 1).padStart(2, "0")}.png`}>저장</a>
+                        </figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                  <pre className="caption">{insta.caption}</pre>
+                  <button className="secondary" onClick={copyCaption}>캡션 복사</button>
                 </div>
               )}
               {review && (
