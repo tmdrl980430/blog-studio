@@ -8,6 +8,7 @@ import { toBlogHtml, extractFigures } from "../lib/render";
 import { addPost, load, save, updatePost, exportJson } from "../lib/storage";
 import { generate, ClaudeError } from "../lib/claude";
 import { splitTitle } from "../lib/images";
+import { buildInstaPrompt, parseInstaCards, captionWithTags, wrapText } from "../lib/insta";
 import { checkPost, textLength } from "../lib/review";
 import { loadGuides, parseGuide, fillGuide } from "../lib/guides";
 import {
@@ -400,5 +401,38 @@ describe("발행 전 점검 (PostChecker와 같은 기준)", () => {
   it("글자 수는 코드·이미지·기호를 빼고 링크는 글자만 센다", () => {
     expect(textLength("## 제목\n![그림](images/a.png)\n```python\nprint(1)\n```\n**본문**")).toBe(4);
     expect(textLength("[링크](https://x.y)")).toBe(2);
+  });
+});
+
+describe("insta cards", () => {
+  it("prompt matches desktop rules", () => {
+    const p = buildInstaPrompt("---\ntitle: t\n---\n본문", "");
+    expect(p.system).toContain("블로그 주인: 글쓴이");
+    expect(p.system).toContain("slides는 2~4장");
+    expect(p.system).toContain("\\n 포함");
+    expect(p.user).toBe("[블로그 글]\n---\ntitle: t\n---\n본문");
+  });
+
+  it("parses JSON with fences and trims like desktop", () => {
+    const slides = Array.from({ length: 6 }, (_, i) => ({ heading: i === 1 ? " " : `카드${i}`, lines: ["a", "", "b", "c", "d", "e", "f"] }));
+    const t = parseInstaCards("설명\n```json\n" + JSON.stringify({ Cover: " 표지\n둘째 ", subtitle: "부제", slides, caption: "캡션", hashtags: ["#코딩 테스트", "", "파이썬"] }) + "\n```");
+    expect(t.cover).toBe("표지\n둘째");
+    expect(t.slides.map((s) => s.heading)).toEqual(["카드0", "카드2", "카드3", "카드4"]);
+    expect(t.slides[0].lines).toEqual(["a", "b", "c", "d", "e"]);
+    expect(captionWithTags(t)).toBe("캡션\n\n#코딩테스트 #파이썬");
+  });
+
+  it("rejects missing JSON or empty cover", () => {
+    expect(() => parseInstaCards("없음")).toThrow("찾지 못했어요");
+    expect(() => parseInstaCards("{bad json}")).toThrow("읽지 못했어요");
+    expect(() => parseInstaCards(JSON.stringify({ cover: "", slides: [{ heading: "a", lines: [] }] }))).toThrow("비었어요");
+    expect(() => parseInstaCards(JSON.stringify({ cover: "a", slides: [] }))).toThrow("비었어요");
+  });
+
+  it("wraps by words, then by characters for long words", () => {
+    const w = (s: string) => s.length;
+    expect(wrapText("가나 다라 마바사", w, 5)).toEqual(["가나 다라", "마바사"]);
+    expect(wrapText("가나다라마바사", w, 3)).toEqual(["가나다", "라마바", "사"]);
+    expect(wrapText("", w, 3)).toEqual([]);
   });
 });
